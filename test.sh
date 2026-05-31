@@ -1,1 +1,4 @@
-python code/src/predict.py
+#!/bin/bash
+set -e
+cd "$(dirname "$0")"
+python code/src/test.py

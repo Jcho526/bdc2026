@@ -9,6 +9,9 @@ wheels/
 # Virtual environments
 .venv
 
+# Runtime outputs
+output/
+temp/
 
 
 .DS_Store

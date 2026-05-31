@@ -1,6 +1,53 @@
-__pycache__
+# Python
+__pycache__/
 *.pyc
-.git
-.venv
-.vscode
-.idea
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Virtual env (uv will create its own inside the image)
+.venv/
+venv/
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Git
+.git/
+.gitignore
+.gitattributes
+
+# Docker self-reference
+.dockerignore
+Dockerfile
+docker-compose.yml
+
+# Temporary / test outputs (not needed in image)
+temp/
+test/
+output/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docs / assets (not needed at runtime, except readme.md required by spec)
+asset/
+*.md
+!readme.md
+*.pdf
+*.docx
+
+# Data download tools (not needed at runtime)
+get_stock_data.py
+get_stock_data_illustration.txt
+data/split_train_test.py
+
+# Log files
+*.log
+model/

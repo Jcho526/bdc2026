@@ -11,41 +11,94 @@ def _rolling_linear_regression(x, y):
     return beta[1], res[0] if len(res) > 0 else 0.0, np.sum((y - (x @ beta))**2)
 def engineer_features_158plus39(df):
     """
-    计算39个技术指标特征和158个Alpha特征，并合并它们。
+    计算39个技术指标特征和158个Alpha特征，并合并 + 额外增强特征。
     """
-    # 为了避免修改原始DataFrame，创建一个副本
     df_copy = df.copy()
 
     # 1. 计算158个Alpha特征
     df_158 = engineer_features(df_copy)
-    
+
     # 2. 计算39个技术指标特征
     df_39 = engineer_features_39(df_copy)
 
     # 3. 合并两个DataFrame
-    # 首先，从df_39中选取我们需要的列，避免与df_158中的原始列（如'开盘'）重复
     feature_cols_39 = [
-        'sma_5', 'sma_20', 'ema_12', 'ema_26', 'rsi', 'macd', 'macd_signal', 
-        'volume_change', 'obv', 'volume_ma_5', 'volume_ma_20', 'volume_ratio', 
-        'kdj_k', 'kdj_d', 'kdj_j', 'boll_mid', 'boll_std', 'atr_14', 'ema_60', 
-        'volatility_10', 'volatility_20', 'return_1', 'return_5', 'return_10',  
+        'sma_5', 'sma_20', 'ema_12', 'ema_26', 'rsi', 'macd', 'macd_signal',
+        'volume_change', 'obv', 'volume_ma_5', 'volume_ma_20', 'volume_ratio',
+        'kdj_k', 'kdj_d', 'kdj_j', 'boll_mid', 'boll_std', 'atr_14', 'ema_60',
+        'volatility_10', 'volatility_20', 'return_1', 'return_5', 'return_10',
         'high_low_spread', 'open_close_spread', 'high_close_spread', 'low_close_spread'
     ]
-    
-    # 确保所有列都存在于df_39中
     feature_cols_39_exist = [col for col in feature_cols_39 if col in df_39.columns]
-    
-    # 合并，df_158 已经包含了原始列和158个特征
     df_final = pd.concat([df_158, df_39[feature_cols_39_exist]], axis=1)
-
-    # 4. 处理可能因为合并产生的重复列（如果两个函数生成了同名特征）
     df_final = df_final.loc[:,~df_final.columns.duplicated()]
+
+    # 4. 额外增强特征 (per-stock, 不需要横截面信息)
+    df_final = _add_enhanced_features(df_final)
 
     # 5. 统一处理inf和NaN
     df_final.replace([np.inf, -np.inf], np.nan, inplace=True)
     df_final.fillna(0, inplace=True)
-    
+
     return df_final
+
+
+def _add_enhanced_features(df):
+    """添加增强特征：日内位置、缺口、量价异常、二阶动量等"""
+    open_ = df['开盘'].astype(float)
+    high = df['最高'].astype(float)
+    low = df['最低'].astype(float)
+    close = df['收盘'].astype(float)
+    volume = df['成交量'].astype(float)
+    turnover = df.get('换手率', pd.Series(0, index=df.index)).astype(float)
+
+    # 1. 日内价格位置：收盘在日内高低点的位置 (0~1)
+    day_range = high - low
+    df['intraday_pos'] = (close - low) / (day_range + 1e-12)  # 0=最低, 1=最高
+
+    # 2. 跳空缺口：开盘相对昨日收盘
+    df['gap'] = (open_ - close.shift(1)) / (close.shift(1) + 1e-12)
+
+    # 3. 量比：当日成交量相对20日均量
+    vol_ma_20 = volume.rolling(20, min_periods=5).mean()
+    df['volume_shock'] = volume / (vol_ma_20 + 1e-12) - 1.0
+
+    # 4. 价格加速度 (二阶导)：return 的变化
+    ret_1 = close.pct_change(1)
+    df['price_accel'] = ret_1 - ret_1.shift(1)
+
+    # 5. 日内振幅变化
+    amplitude = (high - low) / (close.shift(1) + 1e-12)
+    df['amplitude_chg'] = amplitude - amplitude.shift(5)
+
+    # 6. 换手率加速度
+    if turnover.abs().sum() > 1e-9:
+        df['turnover_accel'] = turnover - turnover.shift(5)
+    else:
+        df['turnover_accel'] = 0.0
+
+    # 7. 涨跌幅加速度
+    chg_pct = df.get('涨跌幅', pd.Series(0, index=df.index)).astype(float)
+    if chg_pct.abs().sum() > 1e-9:
+        df['chg_accel'] = chg_pct - chg_pct.shift(1)
+    else:
+        df['chg_accel'] = 0.0
+
+    # 8. 量价背离：价格涨但量缩 = 负，价格跌但量增 = 负
+    price_dir = np.sign(close - close.shift(1))
+    vol_dir = np.sign(volume - volume.shift(1))
+    df['pv_divergence'] = (price_dir != vol_dir).astype(float)  # 量价方向不一致
+
+    # 9. 短期动量质量：上涨日占比
+    up_days = (ret_1 > 0).astype(float)
+    df['up_day_ratio_10'] = up_days.rolling(10, min_periods=3).mean()
+
+    # 10. AR (人气指标): (最高-开盘) / (开盘-最低)
+    upper_body = high - open_
+    lower_body = open_ - low
+    df['ar_indicator'] = upper_body.rolling(20, min_periods=5).sum() / (lower_body.rolling(20, min_periods=5).sum() + 1e-12)
+
+    return df
 
 def engineer_features_39(df):
     """

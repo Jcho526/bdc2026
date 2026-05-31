@@ -9,7 +9,7 @@ from tqdm import tqdm
 
 from config import config
 from model import StockTransformer
-from utils import engineer_features_39, engineer_features_158plus39
+from featurework import engineer_features_39, engineer_features_158plus39
 
 
 feature_cloums_map = {
@@ -75,8 +75,8 @@ def preprocess_predict_data(df, stockid2idx):
 	return processed, feature_columns
 
 
-def build_inference_sequences(data, features, sequence_length, stock_ids, latest_date):
-	sequences, sequence_stock_ids = [], []
+def build_inference_sequences(data, features, sequence_length, stock_ids, latest_date, stockid2idx):
+	sequences, sequence_stock_ids, sequence_stock_indices = [], [], []
 	for stock_id in stock_ids:
 		stock_history = data[
 			(data['股票代码'] == stock_id) &
@@ -86,11 +86,12 @@ def build_inference_sequences(data, features, sequence_length, stock_ids, latest
 		if len(stock_history) == sequence_length:
 			sequences.append(stock_history[features].values.astype(np.float32))
 			sequence_stock_ids.append(stock_id)
+			sequence_stock_indices.append(stockid2idx.get(stock_id, -1))
 
 	if len(sequences) == 0:
 		raise ValueError('没有可用于预测的股票序列，请检查数据与 sequence_length')
 
-	return np.asarray(sequences, dtype=np.float32), sequence_stock_ids
+	return np.asarray(sequences, dtype=np.float32), sequence_stock_ids, sequence_stock_indices
 
 
 def main():
@@ -119,12 +120,13 @@ def main():
 	processed[features] = scaler.transform(processed[features])
 
 	sequence_length = config['sequence_length']
-	sequences_np, sequence_stock_ids = build_inference_sequences(
+	sequences_np, sequence_stock_ids, sequence_stock_indices = build_inference_sequences(
 		processed,
 		features,
 		sequence_length,
 		stock_ids,
 		latest_date,
+		stockid2idx,
 	)
 
 	if torch.cuda.is_available():
@@ -141,7 +143,8 @@ def main():
 
 	with torch.no_grad():
 		x = torch.from_numpy(sequences_np).unsqueeze(0).to(device)  # [1, N, L, F]
-		scores = model(x).squeeze(0).detach().cpu().numpy()         # [N]
+		idx = torch.LongTensor(sequence_stock_indices).unsqueeze(0).to(device)  # [1, N]
+		scores = model(x, stock_indices=idx).squeeze(0).detach().cpu().numpy()  # [N]
 
 	order = np.argsort(scores)[::-1]
 	ranked_stock_ids = [sequence_stock_ids[i] for i in order]

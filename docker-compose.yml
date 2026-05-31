@@ -1,19 +1,38 @@
-services:  
+# ===================================================================
+# Local testing docker-compose.yml (for development use only)
+#
+# NOTE: The competition provides their own docker-compose.yml
+#       at scoring time. This file is for your local verification.
+#       Their compose will mount data/output/temp similarly.
+# ===================================================================
+services:
   app:
     image: bdc2026:latest
     pull_policy: never
+
     volumes:
+      # Mount data dir so training data is accessible
       - ./data:/app/data
-      - ./test/output:/app/output
+      # Mount output dir to get result.csv on the host
+      - ./output:/app/output
+      # Mount temp dir for intermediate files
       - ./temp:/app/temp
+
     working_dir: /app
-    # 先临时替换命令，验证GPU是否能访问
+
+    # Entry point: train (if no model) then predict
     command: /bin/bash /app/data/run.sh
-    # 核心配置：指定NVIDIA运行时+暴露GPU
-    runtime: nvidia
+
+    # -------------------------------------------------------------------
+    # GPU support via NVIDIA Container Toolkit
+    # For newer Docker Compose (v2.x), use the deploy section below.
+    # For older versions, uncomment: runtime: nvidia
+    # -------------------------------------------------------------------
+    # runtime: nvidia
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
-      - NVIDIA_DRIVER_CAPABILITIES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+
     deploy:
       resources:
         reservations:
@@ -21,7 +40,12 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-    privileged: true
+
+    # Resource limits (adjust to your server specs)
     mem_limit: 16g
     memswap_limit: 16g
     cpus: 10.0
+
+    # Avoid container exiting immediately on error (helps debugging)
+    stdin_open: true
+    tty: true
